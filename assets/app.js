@@ -1,6 +1,7 @@
 import { SITE } from '../site.config.js';
 import { Viewer } from './viewer.js';
 import { loadModel, fileKind, fetchBytes } from './loaders.js';
+import { initManage } from './manage.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,8 +26,11 @@ document.title = SITE.title;
 $('brand').textContent = SITE.title;
 $('site-title').textContent = SITE.title;
 $('site-intro').textContent = SITE.intro;
-if (SITE.footerLink?.url) {
-  $('foot').innerHTML = `<a href="${esc(SITE.footerLink.url)}">${esc(SITE.footerLink.label || SITE.footerLink.url)}</a>`;
+{
+  const links = [];
+  if (SITE.footerLink?.url) links.push(`<a href="${esc(SITE.footerLink.url)}">${esc(SITE.footerLink.label || SITE.footerLink.url)}</a>`);
+  if (SITE.showManageLink !== false) links.push('<a href="#/add">Add a part</a>');
+  $('foot').innerHTML = links.join('<span class="foot-gap"></span>');
 }
 
 // ---------- data ----------
@@ -38,6 +42,8 @@ async function getLibrary() {
   library = await res.json();
   return library;
 }
+
+const manage = initManage({ site: SITE, getLibrary, forgetLibrary: () => { library = null; } });
 
 // ---------- gallery ----------
 const PLACEHOLDER = `<svg viewBox="0 0 120 90" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M60 18 86 33v30L60 78 34 63V33z"/><path d="M34 33l26 15 26-15M60 48v30"/></g></svg>`;
@@ -173,7 +179,9 @@ async function showPart(id, { thumbMode = false } = {}) {
   const lib = await getLibrary();
   const model = lib.models.find((m) => m.id === id);
   $('gallery').hidden = true;
+  $('manage').hidden = true;
   $('detail').hidden = false;
+  $('owner-tools').hidden = true;
   if (!model) {
     $('part-title').textContent = 'Part not found';
     $('part-desc').textContent = 'This link points to a part that has been renamed or removed.';
@@ -206,6 +214,7 @@ async function showPart(id, { thumbMode = false } = {}) {
     return `<button type="button" data-path="${esc(f.path)}" title="${esc(f.name)}">${esc(label)}</button>`;
   }).join('');
 
+  if (!thumbMode) manage.showPartTools(model);
   ensureViewer();
   setMeasure(false);
   renderMeasurements([]);
@@ -302,13 +311,22 @@ async function route() {
       return;
     }
     if (viewer) { viewer.clear(); setMeasure(false); loadToken++; status(); }
-    document.title = SITE.title;
     $('detail').hidden = true;
+    if (page === 'add') {
+      document.title = `Add a part · ${SITE.title}`;
+      $('gallery').hidden = true;
+      $('manage').hidden = false;
+      await manage.showAdd(id);
+      return;
+    }
+    document.title = SITE.title;
+    $('manage').hidden = true;
     $('gallery').hidden = false;
     const lib = await getLibrary();
     renderGallery(lib.models, $('search').value);
   } catch {
     $('detail').hidden = true;
+    $('manage').hidden = true;
     $('gallery').hidden = false;
     $('cards').innerHTML = '';
     const box = $('gallery-empty');
@@ -318,3 +336,4 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 route();
+manage.init();

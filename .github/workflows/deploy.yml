@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pinned: GitHub's newest Ubuntu isn't supported by the thumbnail renderer yet.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,9 +29,13 @@ jobs:
           node-version: 20
 
       - name: Install build tools
-        run: |
-          npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
+        run: npm install --no-audit --no-fund
+
+      # Thumbnails are a nice-to-have: if the renderer can't install,
+      # the site still publishes (parts just use their 3MF picture or a placeholder).
+      - name: Install thumbnail renderer
+        continue-on-error: true
+        run: npx playwright install --with-deps chromium
 
       - name: Restore thumbnail cache
         uses: actions/cache@v4

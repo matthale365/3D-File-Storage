@@ -170,7 +170,14 @@ async function renderThumbnails(models) {
   await mkdir(CACHE, { recursive: true });
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/`;
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  let browser;
+  try {
+    browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  } catch (err) {
+    console.warn(`  ! Couldn't start the headless browser — skipping rendered thumbnails. (${err.message.split('\n')[0]})`);
+    server.close();
+    return;
+  }
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.warn('    page error:', e.message));

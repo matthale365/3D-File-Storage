@@ -13,4 +13,12 @@ export const SITE = {
   // Files larger than this (in MB) wait for a click before loading the 3D
   // preview, so phones don't download huge files by accident.
   autoPreviewLimitMB: 40,
+
+  // The GitHub repository the "Add a part" page saves to, as 'owner/repo'.
+  // Leave '' to work it out from the site's github.io address.
+  repo: '',
+
+  // Show a small "Add a part" link in the footer. Visitors who click it only
+  // see a page asking for an access key, so it's safe to leave on.
+  showManageLink: true,
 };

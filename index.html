@@ -39,6 +39,7 @@
           <label for="search" class="visually-hidden">Search parts</label>
           <input id="search" type="search" placeholder="Search parts" autocomplete="off">
           <p id="count" class="count" aria-live="polite"></p>
+          <a id="add-link" class="btn btn-add" href="#/add" hidden>Add a part</a>
         </div>
       </div>
       <ul id="cards" class="cards"></ul>
@@ -117,7 +118,70 @@
         </div>
 
         <button type="button" id="copy-link" class="link-btn copy">Copy link to this part</button>
+
+        <div id="owner-tools" class="owner-tools" hidden>
+          <h2>Manage</h2>
+          <a id="edit-part" class="link-btn" href="#/add">Add or replace files</a>
+          <button type="button" id="remove-part" class="link-btn danger">Remove part</button>
+          <p id="owner-status" class="publish-status" aria-live="polite"></p>
+        </div>
       </aside>
+    </section>
+
+    <!-- Owner only: add or update a part -->
+    <section id="manage" class="manage" hidden>
+      <a href="#/" class="back">All parts</a>
+      <h1 id="manage-title" tabindex="-1">Add a part</h1>
+
+      <div id="connect" class="connect" hidden>
+        <p>Uploading here saves the files straight into your GitHub repository, and the site rebuilds itself in a couple of minutes. This page needs a GitHub access key that can change this one repository. You set it up once on each computer.</p>
+        <ol class="steps">
+          <li><a id="token-link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Open GitHub's new access key page</a> (signed in to your account).</li>
+          <li>Set <b>Expiration</b> to the longest option.</li>
+          <li>Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick <b id="repo-name-1"></b>.</li>
+          <li>Under <b>Permissions</b>, set <b>Contents</b> to <b>Read and write</b> and <b>Actions</b> to <b>Read-only</b>.</li>
+          <li>Click <b>Generate token</b>, copy it, and paste it below.</li>
+        </ol>
+        <label class="field">
+          <span>Access key</span>
+          <input id="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+        </label>
+        <label class="check"><input type="checkbox" id="token-remember" checked> Stay connected on this device</label>
+        <button type="button" class="btn" id="token-connect">Connect</button>
+        <p id="connect-error" class="error" role="alert"></p>
+      </div>
+
+      <form id="upload-form" class="upload" hidden novalidate>
+        <label class="field">
+          <span>Part name</span>
+          <input id="part-name" list="part-names" autocomplete="off" placeholder="e.g. Phone stand">
+          <datalist id="part-names"></datalist>
+          <small id="name-note" class="note"></small>
+        </label>
+
+        <div id="dropzone" class="dropzone">
+          <p><strong>Drop files or a whole folder here</strong></p>
+          <p>STEP, Bambu 3MF, STL, or anything else people should be able to download. A picture becomes the gallery image.</p>
+          <button type="button" class="btn btn-ghost" id="pick-files">Choose files</button>
+          <input type="file" id="file-input" multiple hidden>
+        </div>
+        <ul id="file-list" class="file-list" hidden></ul>
+        <small id="size-note" class="note"></small>
+
+        <label class="field">
+          <span>Description <em>optional</em></span>
+          <textarea id="part-desc-input" rows="3"></textarea>
+        </label>
+        <label class="field">
+          <span>Tags <em>optional, separated by commas</em></span>
+          <input id="part-tags-input" autocomplete="off" placeholder="desk, organizer">
+        </label>
+
+        <button type="submit" class="btn" id="publish">Publish part</button>
+        <p id="publish-status" class="publish-status" aria-live="polite"></p>
+      </form>
+
+      <p id="manage-foot" class="manage-foot" hidden>Connected to <span id="repo-label"></span>. <button type="button" class="link-btn" id="disconnect">Disconnect this device</button></p>
     </section>
   </main>
 
