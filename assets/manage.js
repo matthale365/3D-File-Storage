@@ -372,9 +372,7 @@ export function initManage({ site, getLibrary, forgetLibrary }) {
     };
   }
 
-  function updateChrome() {
-    $('add-link').hidden = !repo;
-  }
+  function updateChrome() { /* the masthead button is always shown (see site.config.js) */ }
 
   return {
     async showAdd(prefillId) {

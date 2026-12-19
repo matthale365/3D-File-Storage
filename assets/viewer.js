@@ -101,6 +101,7 @@ export class Viewer {
     part.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
 
     // Size in the file's own axes (before turning it Y-up for display).
+    part.removeFromParent(); // a plate may still sit inside the "all plates" layout
     part.position.set(0, 0, 0); // the same group can be shown again (plates)
     part.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(part);

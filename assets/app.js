@@ -15,6 +15,19 @@ function bytes(n) {
   if (n < 1024 ** 3) return (n / 1024 ** 2).toFixed(1) + ' MB';
   return (n / 1024 ** 3).toFixed(2) + ' GB';
 }
+function duration(sec) {
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+/** "2 h 15 min, 48.2 g, $1.20" from a slicer estimate (or '' if none). */
+function estimateText(e) {
+  if (!e) return '';
+  const bits = [duration(e.seconds), `${e.grams} g`];
+  if (e.cost !== undefined) bits.push(`${SITE.currency ?? '$'}${e.cost.toFixed(2)}`);
+  return bits.join(', ');
+}
 function fileLabel(f) {
   const ext = f.name.split('.').pop().toUpperCase();
   if (f.kind === '3mf') return f.bambu ? 'Bambu Studio project (3MF)' : '3MF';
@@ -29,8 +42,8 @@ $('site-intro').textContent = SITE.intro;
 {
   const links = [];
   if (SITE.footerLink?.url) links.push(`<a href="${esc(SITE.footerLink.url)}">${esc(SITE.footerLink.label || SITE.footerLink.url)}</a>`);
-  if (SITE.showManageLink !== false) links.push('<a href="#/add">Add a part</a>');
   $('foot').innerHTML = links.join('<span class="foot-gap"></span>');
+  $('add-link').hidden = SITE.showManageLink === false;
 }
 
 // ---------- data ----------
@@ -48,6 +61,15 @@ const manage = initManage({ site: SITE, getLibrary, forgetLibrary: () => { libra
 // ---------- gallery ----------
 const PLACEHOLDER = `<svg viewBox="0 0 120 90" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M60 18 86 33v30L60 78 34 63V33z"/><path d="M34 33l26 15 26-15M60 48v30"/></g></svg>`;
 
+/** One picture, or every build plate side by side in a grid. */
+function thumbHtml(m) {
+  const pics = m.thumbnails?.length > 1 ? m.thumbnails : m.thumbnail ? [m.thumbnail] : [];
+  if (!pics.length) return PLACEHOLDER;
+  if (pics.length === 1) return `<img src="${esc(url(pics[0]))}" alt="" loading="lazy">`;
+  const cols = pics.length <= 4 ? 2 : 3;
+  return `<div class="plate-grid" style="--cols:${cols}">${pics.map((p) => `<img src="${esc(url(p))}" alt="" loading="lazy">`).join('')}</div>`;
+}
+
 function renderGallery(models, query = '') {
   const q = query.trim().toLowerCase();
   const shown = models.filter((m) => !q || [m.title, m.description, ...(m.tags || []), ...m.files.map((f) => f.name)].join(' ').toLowerCase().includes(q));
@@ -57,7 +79,7 @@ function renderGallery(models, query = '') {
     const size = m.files.reduce((s, f) => s + f.size, 0);
     return `<li class="card">
       <a href="#/part/${encodeURIComponent(m.id)}">
-        <div class="thumb">${m.thumbnail ? `<img src="${esc(url(m.thumbnail))}" alt="" loading="lazy">` : PLACEHOLDER}</div>
+        <div class="thumb">${thumbHtml(m)}</div>
         <div class="card-body">
           <h2>${esc(m.title)}</h2>
           <p class="card-meta"><span class="formats">${kinds.map((k) => `<span class="fmt">${esc(k)}</span>`).join('')}</span><span>${bytes(size)}</span></p>
@@ -154,16 +176,32 @@ async function preview(model, file, { force = false } = {}) {
     });
     if (token !== loadToken) return;
     const plates = part.userData.plates || [];
-    $('plate-pick').hidden = plates.length < 2;
-    $('plate-buttons').innerHTML = plates.map((p, i) => `<button type="button" data-plate="${i}" aria-pressed="${i === 0}" title="${esc(p.title)}">${esc(p.label)}</button>`).join('');
+    const est = file.estimate;
+    const estFor = (n) => est?.plates.find((p) => p.plate === n);
+    const rows = plates.length > 1
+      ? [{ key: 'all', label: 'All plates', sub: plates.length + ' plates', est: est?.total }]
+        .concat(plates.map((p, i) => ({ key: String(i), label: p.label, sub: p.objects.join(', '), est: estFor(p.number) })))
+      : est ? [{ key: 'all', label: 'Whole print', sub: '', est: est.total }] : [];
+    $('plate-pick').hidden = !rows.length;
+    $('plate-pick').querySelector('h2').textContent = plates.length > 1 ? 'Build plates' : 'Print estimate';
+    $('plate-buttons').innerHTML = rows.map((r) => `<button type="button" class="pick" data-plate="${r.key}" aria-pressed="${r.key === 'all'}"${plates.length > 1 ? '' : ' disabled'}>
+        <span class="pick-name">${esc(r.label)}</span>
+        ${r.sub ? `<span class="pick-sub">${esc(r.sub)}</span>` : ''}
+        ${r.est ? `<span class="pick-est">${esc(estimateText(r.est))}</span>` : ''}
+      </button>`).join('');
+    const showAll = () => {
+      // Put every plate back into the full layout, where the slicer placed it.
+      for (const p of plates) { p.group.position.set(0, 0, 0); part.add(p.group); }
+      v.setModel(part);
+    };
     $('plate-buttons').onclick = (e) => {
       const b = e.target.closest('[data-plate]');
-      if (!b || token !== loadToken) return;
+      if (!b || token !== loadToken || plates.length < 2) return;
       for (const x of $('plate-buttons').children) x.setAttribute('aria-pressed', String(x === b));
-      v.setModel(plates[Number(b.dataset.plate)].group);
+      if (b.dataset.plate === 'all') showAll(); else v.setModel(plates[Number(b.dataset.plate)].group);
       renderDims();
     };
-    v.setModel(plates.length > 1 ? plates[0].group : part);
+    v.setModel(part);
     status();
     renderDims();
     window.__thumb = 'ready';
@@ -207,12 +245,10 @@ async function showPart(id, { thumbMode = false } = {}) {
     .sort((a, b) => PREVIEW_ORDER.indexOf(a.kind) - PREVIEW_ORDER.indexOf(b.kind));
   const preferred = previewable.find((f) => f.name === model.preview) || previewable[0];
   $('preview-pick').hidden = previewable.length < 2;
-  // Two files of the same type (e.g. two 3MFs)? Label them by file name.
-  const dupKind = (k) => previewable.filter((f) => f.kind === k).length > 1;
-  $('preview-buttons').innerHTML = previewable.map((f) => {
-    const label = dupKind(f.kind) ? f.name.replace(/\.[^.]+$/, '').trim() : KIND_LABEL[f.kind];
-    return `<button type="button" data-path="${esc(f.path)}" title="${esc(f.name)}">${esc(label)}</button>`;
-  }).join('');
+  $('preview-buttons').innerHTML = previewable.map((f) => `<button type="button" class="pick" data-path="${esc(f.path)}">
+      <span class="pick-name">${esc(f.name)}</span>
+      <span class="pick-sub">${esc(fileLabel(f))}</span>
+    </button>`).join('');
 
   if (!thumbMode) manage.showPartTools(model);
   ensureViewer();
@@ -224,7 +260,7 @@ async function showPart(id, { thumbMode = false } = {}) {
 }
 
 $('preview-buttons').addEventListener('click', (e) => {
-  const path = e.target.closest('button')?.dataset.path;
+  const path = e.target.closest('[data-path]')?.dataset.path;
   if (!path || !current || path === current.file.path) return;
   preview(current.model, current.model.files.find((f) => f.path === path));
 });

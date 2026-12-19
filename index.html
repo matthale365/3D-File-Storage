@@ -25,6 +25,7 @@
 
   <header class="masthead">
     <a class="brand" href="#/" id="brand">Parts Library</a>
+    <a class="masthead-add" id="add-link" href="#/add">Add a part</a>
   </header>
 
   <main id="main">
@@ -39,7 +40,6 @@
           <label for="search" class="visually-hidden">Search parts</label>
           <input id="search" type="search" placeholder="Search parts" autocomplete="off">
           <p id="count" class="count" aria-live="polite"></p>
-          <a id="add-link" class="btn btn-add" href="#/add" hidden>Add a part</a>
         </div>
       </div>
       <ul id="cards" class="cards"></ul>
@@ -93,20 +93,20 @@
           </dl>
         </div>
 
-        <div id="preview-pick" class="block" hidden>
-          <h2>Preview</h2>
-          <div class="seg seg-wide" id="preview-buttons" role="group" aria-label="Preview file"></div>
-        </div>
-
-        <div id="plate-pick" class="block" hidden>
-          <h2>Build plate</h2>
-          <div class="seg seg-wide" id="plate-buttons" role="group" aria-label="Build plate"></div>
-        </div>
-
         <div class="block">
           <h2>Download</h2>
           <ul id="downloads" class="downloads"></ul>
           <button type="button" id="download-all" class="btn btn-quiet" hidden>Download all as .zip</button>
+        </div>
+
+        <div id="preview-pick" class="block" hidden>
+          <h2>Preview file</h2>
+          <div class="pick-list" id="preview-buttons" role="group" aria-label="Preview file"></div>
+        </div>
+
+        <div id="plate-pick" class="block" hidden>
+          <h2>Build plates</h2>
+          <div class="pick-list" id="plate-buttons" role="group" aria-label="Build plates"></div>
         </div>
 
         <div class="block" id="measure-block" hidden>

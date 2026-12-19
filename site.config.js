@@ -18,7 +18,11 @@ export const SITE = {
   // Leave '' to work it out from the site's github.io address.
   repo: '',
 
-  // Show a small "Add a part" link in the footer. Visitors who click it only
+  // Currency sign for print costs (from the filament prices in Bambu Studio).
+  currency: '$',
+
+  // Show the "Add a part" button at the top of the page. Visitors who click it only
   // see a page asking for an access key, so it's safe to leave on.
+  // (You can always reach it at your-site-address/#/add.)
   showManageLink: true,
 };

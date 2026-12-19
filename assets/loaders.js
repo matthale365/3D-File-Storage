@@ -216,6 +216,7 @@ export function parse3MF(buffer) {
   const objectExtruder = new Map(); // object id -> filament number
   const partExtruder = new Map(); // "objectId/partId" -> filament number
   const plates = []; // [{ number, name, ids:Set<objectId> }]
+  const objectName = new Map(); // object id -> name shown in the slicer
   try {
     const ps = read('Metadata/project_settings.config');
     if (ps) for (const c of JSON.parse(strFromU8(ps)).filament_colour || []) filamentColors.push(hexFromDisplayColor(c));
@@ -231,6 +232,8 @@ export function parse3MF(buffer) {
       const msDoc = parseXml(strFromU8(ms));
       for (const obj of children(msDoc.documentElement, 'object')) {
         const oid = obj.getAttribute('id');
+        const nm = children(obj, 'metadata').find((x) => x.getAttribute('key') === 'name')?.getAttribute('value');
+        if (nm) objectName.set(oid, nm);
         const ex = extruderOf(obj);
         if (ex) objectExtruder.set(oid, ex);
         for (const part of children(obj, 'part')) {
@@ -370,8 +373,11 @@ export function parse3MF(buffer) {
   if (used.length > 1) {
     // Several plates: the page shows one at a time, like the slicer.
     group.userData.plates = used.map(([n, g]) => {
-      const name = plates.find((p) => p.number === n)?.name;
-      return { label: `Plate ${n}`, title: name || `Plate ${n}`, group: g };
+      const plate = plates.find((p) => p.number === n);
+      // "Main+Body+Text.stl_2" -> "Main Body Text"
+      const tidy = (s) => s.replace(/\.(stl|step|stp|3mf|obj|svg)(_\w+)?$/i, '').replace(/[+_]+/g, ' ').trim();
+      const objects = [...new Set([...(plate?.ids || [])].map((id) => objectName.get(id)).filter(Boolean).map(tidy))];
+      return { number: n, label: plate?.name || `Plate ${n}`, objects, group: g };
     });
   }
 

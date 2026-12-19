@@ -49,22 +49,76 @@ function lastChanged(p) {
 let fflate = null;
 try { fflate = await import('fflate'); } catch { /* optional locally */ }
 
-/** Look inside a 3MF: is it a Bambu/Orca project, and does it carry a plate picture? */
+/** Look inside a 3MF: is it a Bambu/Orca project, and what plate pictures does it carry? */
 async function inspect3mf(file) {
-  if (!fflate) return { bambu: false, thumb: null };
+  if (!fflate) return { bambu: false, plates: [] };
   try {
-    const want = /^(metadata\/(plate_1\.png|thumbnail\.png|project_settings\.config)|3d\/3dmodel\.model)$/i;
+    const want = /^(metadata\/(plate_\d+\.png|thumbnail\.png|project_settings\.config|slice_info\.config)|3d\/3dmodel\.model)$/i;
     const files = fflate.unzipSync(new Uint8Array(await readFile(file)), { filter: (f) => want.test(f.name) });
     const get = (n) => Object.entries(files).find(([k]) => k.toLowerCase() === n)?.[1];
     const model = get('3d/3dmodel.model');
     const head = model ? fflate.strFromU8(model.subarray(0, 4000)) : '';
     const bambu = !!get('metadata/project_settings.config') || /BambuStudio|OrcaSlicer/i.test(head);
-    return { bambu, thumb: get('metadata/plate_1.png') || get('metadata/thumbnail.png') || null };
+    // Every plate's picture, in plate order (plate_1.png, plate_2.png, …).
+    const plates = Object.entries(files)
+      .map(([k, v]) => [Number(/^metadata\/plate_(\d+)\.png$/i.exec(k)?.[1]), v])
+      .filter(([n]) => n > 0)
+      .sort((a, b) => a[0] - b[0])
+      .map(([, v]) => v);
+    if (!plates.length && get('metadata/thumbnail.png')) plates.push(get('metadata/thumbnail.png'));
+    return { bambu, plates, estimate: sliceEstimate(get('metadata/slice_info.config'), get('metadata/project_settings.config')) };
   } catch (e) {
     console.warn(`  ! couldn't read ${rel(file)} as a 3MF: ${e.message}`);
-    return { bambu: false, thumb: null };
+    return { bambu: false, plates: [] };
   }
 }
+
+/**
+ * Print time, filament and cost, when the project was sliced before saving.
+ * Bambu Studio / Orca write one <plate> per sliced plate in slice_info.config:
+ *   <metadata key="prediction" value="seconds"/>, <metadata key="weight" value="grams"/>,
+ *   <filament id="1" used_g="…" used_m="…"/>
+ * Cost uses each filament's price per kg from project_settings.config.
+ */
+function sliceEstimate(sliceInfo, projectSettings) {
+  if (!sliceInfo) return null;
+  const xml = fflate.strFromU8(sliceInfo);
+  let prices = [];
+  try { prices = (JSON.parse(fflate.strFromU8(projectSettings)).filament_cost || []).map(Number); } catch { /* no prices */ }
+  const meta = (block, key) => {
+    const m = new RegExp(`<metadata\\s+key="${key}"\\s+value="([^"]*)"`).exec(block);
+    return m ? m[1] : null;
+  };
+  const attr = (tag, name) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
+  const plates = [];
+  for (const [block] of xml.matchAll(/<plate>[\s\S]*?<\/plate>/g)) {
+    const seconds = Number(meta(block, 'prediction'));
+    const index = Number(meta(block, 'index'));
+    if (!seconds || !index) continue;
+    let grams = Number(meta(block, 'weight')) || 0;
+    let cost = 0;
+    let priced = true;
+    let sumG = 0;
+    for (const [tag] of block.matchAll(/<filament\b[^>]*>/g)) {
+      const g = Number(attr(tag, 'used_g')) || 0;
+      const price = prices[Number(attr(tag, 'id')) - 1];
+      sumG += g;
+      if (g && !(price > 0)) priced = false;
+      cost += (g / 1000) * (price || 0);
+    }
+    if (!grams) grams = sumG;
+    plates.push({ plate: index, seconds, grams: round(grams, 1), ...(priced && cost ? { cost: round(cost, 2) } : {}) });
+  }
+  if (!plates.length) return null;
+  plates.sort((a, b) => a.plate - b.plate);
+  const total = {
+    seconds: plates.reduce((n, p) => n + p.seconds, 0),
+    grams: round(plates.reduce((n, p) => n + p.grams, 0), 1),
+  };
+  if (plates.every((p) => p.cost !== undefined)) total.cost = round(plates.reduce((n, p) => n + p.cost, 0), 2);
+  return { plates, total };
+}
+const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 
 async function collect() {
   if (!existsSync(MODELS)) return [];
@@ -100,29 +154,40 @@ async function collect() {
   const out = [];
   for (const m of models) {
     const files = [];
-    let bambuThumb = null;
+    const platePics = new Map(); // file name -> [png bytes per plate]
     for (const name of m.fileNames) {
       const full = path.join(m.dir, name);
       const kind = kindOf(name);
       const f = { name, path: rel(full), kind, size: (await stat(full)).size };
       if (f.size > 95 * 1024 * 1024) console.warn(`  ! ${f.path} is ${(f.size / 1048576).toFixed(0)} MB — GitHub rejects files over 100 MB unless they use Git LFS.`);
       if (kind === '3mf') {
-        const { bambu, thumb } = await inspect3mf(full);
+        const { bambu, plates, estimate } = await inspect3mf(full);
         if (bambu) f.bambu = true;
-        if (thumb && !bambuThumb) bambuThumb = thumb;
+        if (estimate) f.estimate = estimate;
+        if (plates.length) platePics.set(name, plates);
       }
       files.push(f);
     }
 
-    let thumbnail = null;
-    if (m.ownThumb) thumbnail = rel(m.ownThumb);
-    else if (bambuThumb) {
-      await mkdir(THUMBS, { recursive: true });
-      await writeFile(path.join(THUMBS, `${m.id}.png`), bambuThumb);
-      thumbnail = `thumbs/${m.id}.png`;
-    }
     const previewable = files.filter((f) => PREVIEW_ORDER.includes(f.kind)).sort((a, b) => PREVIEW_ORDER.indexOf(a.kind) - PREVIEW_ORDER.indexOf(b.kind));
     const previewFile = previewable.find((f) => f.name === m.preview) || previewable[0] || null;
+
+    // Gallery picture: your own thumbnail, else every plate picture of the
+    // 3MF that opens first (shown together as a grid), else rendered later.
+    let thumbnail = null;
+    let thumbnails = null;
+    const pics = platePics.get(previewFile?.name) || [...platePics.values()][0];
+    if (m.ownThumb) thumbnail = rel(m.ownThumb);
+    else if (pics) {
+      await mkdir(THUMBS, { recursive: true });
+      thumbnails = [];
+      for (const [i, png] of pics.slice(0, 9).entries()) {
+        await writeFile(path.join(THUMBS, `${m.id}-${i + 1}.png`), png);
+        thumbnails.push(`thumbs/${m.id}-${i + 1}.png`);
+      }
+      thumbnail = thumbnails[0];
+      if (thumbnails.length < 2) thumbnails = null;
+    }
 
     out.push({
       id: m.id,
@@ -131,6 +196,7 @@ async function collect() {
       tags: m.tags,
       preview: previewFile ? previewFile.name : null,
       thumbnail,
+      ...(thumbnails ? { thumbnails } : {}),
       updated: lastChanged(m.loose ? path.join(m.dir, m.fileNames[0]) : m.dir),
       files,
     });

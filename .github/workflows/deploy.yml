@@ -55,6 +55,11 @@ jobs:
             --exclude .thumb-cache --exclude _site --exclude scripts \
             --exclude 'package*.json'
           touch _site/.nojekyll
+          # Stamp the code with this commit so browsers load the new version
+          # right away instead of a cached copy.
+          v=${GITHUB_SHA::8}
+          sed -i -E "s#(assets/[a-z-]+\.(js|css))\"#\1?v=$v\"#g" _site/index.html
+          sed -i -E "s#from '(\.\.?/[^']+\.js)'#from '\1?v=$v'#g" _site/assets/*.js
 
       - uses: actions/configure-pages@v5
 
